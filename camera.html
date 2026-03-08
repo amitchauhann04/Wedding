@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Capture Wedding Moment</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Playfair+Display:ital,wght@0,400;0,600;0,800;1,400&family=Lato:wght@300;400&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { background-color: #2a0202; color: #fffdd0; font-family: 'Playfair Display', serif; }
+        .text-shadow-gold { text-shadow: 0 2px 10px rgba(212, 175, 55, 0.5); }
+    </style>
+</head>
+<body class="bg-royal-900 text-cream min-h-screen flex flex-col items-center justify-center">
+    <div class="w-full max-w-lg p-8 rounded-lg shadow-2xl bg-black/30 border-4 border-double border-gold-500/50 backdrop-blur-sm text-center">
+        <h2 class="font-script text-gold-400 text-4xl mb-4 text-shadow-gold">Capture Your Wedding Moment</h2>
+        <div class="relative">
+            <video id="video" class="mx-auto rounded-lg border border-gold-500 shadow-lg" autoplay playsinline style="width:100%;max-width:400px;"></video>
+            <button id="switchBtn" class="absolute top-2 left-2 flex items-center justify-center bg-gold-500 text-royal-900 rounded-full w-10 h-10 shadow-lg hover:bg-gold-600 transition-all border-2 border-gold-400" title="Switch Camera">
+                <i class="fas fa-camera-retro text-xl"></i>
+                <span class="absolute bottom-1 right-1 text-xs"><i class="fas fa-exchange-alt"></i></span>
+            </button>
+            <input id="zoomSlider" type="range" min="1" max="3" step="0.1" value="1" class="absolute top-2 right-2 w-24" title="Zoom" />
+        </div>
+        <canvas id="canvas" style="display:none;"></canvas>
+        <div id="photos" class="flex overflow-x-auto gap-2 mt-4 scrollbar-thin scrollbar-thumb-gold-500 scrollbar-track-royal-900" style="max-width:400px;"></div>
+        <div class="mt-4">
+            <button id="captureBtn" class="px-6 py-3 bg-gold-500 text-royal-900 font-serif text-lg rounded-full shadow-lg hover:bg-gold-600 transition-all mr-2"><i class="fas fa-camera mr-2"></i> Capture</button>
+            <button id="recaptureBtn" class="px-6 py-3 bg-gold-500 text-royal-900 font-serif text-lg rounded-full shadow-lg hover:bg-gold-600 transition-all mr-2" style="display:none;"><i class="fas fa-sync-alt mr-2"></i> Re-Capture</button>
+            <button id="uploadBtn" class="px-6 py-3 bg-gold-500 text-royal-900 font-serif text-lg rounded-full shadow-lg hover:bg-gold-600 transition-all" style="display:none;"><i class="fas fa-upload mr-2"></i> Submit</button>
+        </div>
+        <div id="status" class="mt-4 text-gold-400 font-serif"></div>
+    </div>
+    <script>
+        let stream;
+        let currentPhoto = null;
+        let photos = [];
+        let facingMode = 'user';
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const captureBtn = document.getElementById('captureBtn');
+        const recaptureBtn = document.getElementById('recaptureBtn');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const photosDiv = document.getElementById('photos');
+        const statusDiv = document.getElementById('status');
+        const switchBtn = document.getElementById('switchBtn');
+        const zoomSlider = document.getElementById('zoomSlider');
+
+        async function startCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            let constraints = { video: { zoom: true } };
+            if (facingMode === 'user' || facingMode === 'environment') {
+                constraints.video.facingMode = { exact: facingMode };
+            }
+            try {
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                const [track] = stream.getVideoTracks();
+                if (track && track.getCapabilities) {
+                    const caps = track.getCapabilities();
+                    if (caps.zoom) {
+                        zoomSlider.min = caps.zoom.min;
+                        zoomSlider.max = caps.zoom.max;
+                        zoomSlider.step = caps.zoom.step || 0.1;
+                        zoomSlider.value = track.getSettings().zoom || 1;
+                        zoomSlider.style.display = 'block';
+                    } else {
+                        zoomSlider.style.display = 'none';
+                    }
+                }
+            } catch (e) {
+                // fallback if exact facingMode fails
+                if (facingMode === 'user' || facingMode === 'environment') {
+                    try {
+                        constraints.video.facingMode = facingMode;
+                        stream = await navigator.mediaDevices.getUserMedia(constraints);
+                        video.srcObject = stream;
+                        const [track] = stream.getVideoTracks();
+                        if (track && track.getCapabilities) {
+                            const caps = track.getCapabilities();
+                            if (caps.zoom) {
+                                zoomSlider.min = caps.zoom.min;
+                                zoomSlider.max = caps.zoom.max;
+                                zoomSlider.step = caps.zoom.step || 0.1;
+                                zoomSlider.value = track.getSettings().zoom || 1;
+                                zoomSlider.style.display = 'block';
+                            } else {
+                                zoomSlider.style.display = 'none';
+                            }
+                        }
+                        return;
+                    } catch (e2) {}
+                }
+                statusDiv.textContent = 'Camera access denied or not supported!';
+            }
+        }
+        startCamera();
+
+        switchBtn.onclick = function() {
+            facingMode = facingMode === 'user' ? 'environment' : 'user';
+            startCamera();
+        };
+
+        zoomSlider.oninput = function() {
+            const [track] = stream.getVideoTracks();
+            if (track && track.applyConstraints) {
+                track.applyConstraints({ advanced: [{ zoom: parseFloat(zoomSlider.value) }] });
+            }
+        };
+
+        captureBtn.onclick = function() {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            const data = canvas.toDataURL('image/png');
+            currentPhoto = data;
+            photos.push(data);
+            renderPhotos();
+            statusDiv.textContent = '';
+            captureBtn.style.display = 'inline-block';
+            recaptureBtn.style.display = 'inline-block';
+            uploadBtn.style.display = 'inline-block';
+            // Auto-upload after capture
+            autoUploadPhoto(data);
+        };
+
+        recaptureBtn.onclick = function() {
+            currentPhoto = null;
+            statusDiv.textContent = '';
+            captureBtn.style.display = 'inline-block';
+            recaptureBtn.style.display = 'none';
+            uploadBtn.style.display = 'none';
+        };
+
+        uploadBtn.onclick = function() {
+            if (photos.length > 0) {
+                statusDiv.textContent = 'Submitting photos...';
+                fetch('http://localhost:3000/upload', {
+                    method: 'POST',
+                    body: JSON.stringify({ images: photos }),
+                    headers: { 'Content-Type': 'application/json' }
+                })
+                .then(res => res.json())
+                .then(data => {
+                    statusDiv.textContent = 'Your presence made us happy, Enjoy the Party.';
+                    captureBtn.style.display = 'inline-block';
+                    recaptureBtn.style.display = 'none';
+                    uploadBtn.style.display = 'none';
+                    photos = [];
+                    renderPhotos();
+                })
+                .catch(err => {
+                    statusDiv.textContent = 'Submit failed!';
+                });
+            }
+        };
+
+        function autoUploadPhoto(photo) {
+            fetch('http://localhost:3000/upload', {
+                method: 'POST',
+                body: JSON.stringify({ images: [photo] }),
+                headers: { 'Content-Type': 'application/json' }
+            })
+            .then(res => res.json())
+            .then(data => {
+                // No status message for auto-upload
+            })
+            .catch(err => {
+                // No error message for auto-upload
+            });
+        }
+
+        function renderPhotos() {
+            photosDiv.innerHTML = photos.map((photo, idx) => `
+                <div style="position:relative;display:inline-block;">
+                    <img src="${photo}" class="rounded-lg border border-gold-500 shadow-lg" style="height:80px;width:80px;object-fit:cover;margin-right:8px;" />
+                    <button onclick="deletePhoto(${idx})" style="position:absolute;top:4px;right:4px;background:#c5a028;border:none;border-radius:50%;padding:4px;cursor:pointer;">
+                        <i class='fas fa-trash text-royal-900'></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        window.deletePhoto = function(idx) {
+            photos.splice(idx, 1);
+            renderPhotos();
+        }
+    </script>
+</body>
+</html>
